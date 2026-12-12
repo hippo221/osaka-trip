@@ -41,7 +41,7 @@ a{color:inherit;text-decoration:none}
 #main{flex:1;position:relative;min-height:0;margin-top:-22px}
 #mapView{position:absolute;inset:0;z-index:0;isolation:isolate}
 #map{position:absolute;inset:0;z-index:0;background:var(--land)}
-.leaflet-tile-pane{filter:saturate(.85) sepia(.12) brightness(1.03)}
+.leaflet-tile-pane{filter:saturate(.6) sepia(.14) brightness(1.05) contrast(.94)}
 .leaflet-top{top:26px}
 .leaflet-control-attribution{font-size:10px}
 #side{position:absolute;inset:0;z-index:5;background:var(--bg);overflow-y:auto;padding:36px 16px 28px;display:none}
@@ -446,8 +446,8 @@ function gate(kind) {
 function ensureMap() {
   if (map || !window.L) return;
   map = L.map('map', {zoomControl: false, attributionControl: true}).setView([34.69, 135.5], 13);
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-    maxZoom: 19, subdomains: 'abcd', attribution: '© OpenStreetMap contributors © CARTO'}).addTo(map);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'}).addTo(map);
   L.control.zoom({position: 'topright'}).addTo(map);
   layer = L.layerGroup().addTo(map);
   map.on('click', e => { if (S.picking) finishPick(e.latlng); });
@@ -479,7 +479,8 @@ function renderMap(fit) {
   }
   const pts = dayPlaces(d).filter(has);
   if (pts.length > 1) L.polyline(pts.map(p => [p.lat, p.lng]), {color: col, weight: 4, dashArray: '1 10', lineCap: 'round', opacity: .9}).addTo(layer);
-  pts.forEach((p, i) => {
+  const atHotel = p => p.kind === 'hotel' && has(h) && distM(p, h) < 150;
+  pts.filter(p => !atHotel(p)).forEach((p, i) => {
     const sel = p.id === S.selId, sz = sel ? 54 : 38;
     L.marker([p.lat, p.lng], {zIndexOffset: sel ? 1000 : 100 + i, keyboard: true, title: p.name,
       icon: L.divIcon({className: '', iconSize: [sz, sz], iconAnchor: [sz / 2, sz / 2], html: pinHtml(p, i + 1, col, sel)})})
