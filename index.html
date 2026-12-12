@@ -41,7 +41,18 @@ a{color:inherit;text-decoration:none}
 #main{flex:1;position:relative;min-height:0;margin-top:-22px}
 #mapView{position:absolute;inset:0;z-index:0;isolation:isolate}
 #map{position:absolute;inset:0;z-index:0;background:var(--land)}
-.leaflet-tile-pane{filter:saturate(.6) sepia(.14) brightness(1.05) contrast(.94)}
+#map{background:#BFE3F2}
+.lmw,.alw{background:none;border:0}
+.lm{position:absolute;left:0;top:0;transform:translate(-50%,calc(-100% - 20px));display:flex;flex-direction:column;align-items:center;pointer-events:none}
+.lm svg{width:46px;height:46px;filter:drop-shadow(0 2px 2px rgba(31,42,68,.18))}
+.lm span,.al{font:400 14px/1.1 Jua,sans-serif;color:#3B3226;white-space:nowrap;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 2px #fff,1px 1px 0 #fff,-1px -1px 0 #fff}
+.lm span{margin-top:-2px}
+.al{position:absolute;left:0;top:0;transform:translate(-50%,-50%);pointer-events:none;font-size:17px}
+.al.s{font-size:13px;color:#5B4C3A}
+.al.sea{font-size:14px;letter-spacing:.25em;color:#3C6E8A;text-shadow:none}
+.al.river{font-size:12px;color:#2F6E8C;text-shadow:0 0 3px #BFE3F2,0 0 3px #BFE3F2}
+.zmid .s,.zmid .river{display:none}
+.zfar .lm:not(.keep){display:none}
 .leaflet-top{top:26px}
 .leaflet-control-attribution{font-size:10px}
 #side{position:absolute;inset:0;z-index:5;background:var(--bg);overflow-y:auto;padding:36px 16px 28px;display:none}
@@ -445,14 +456,86 @@ function gate(kind) {
 /* ---------- 지도 ---------- */
 function ensureMap() {
   if (map || !window.L) return;
-  map = L.map('map', {zoomControl: false, attributionControl: true}).setView([34.69, 135.5], 13);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'}).addTo(map);
+  map = L.map('map', {zoomControl: false, attributionControl: false, zoomSnap: 0.5, minZoom: 10, maxZoom: 17,
+    maxBounds: BOUNDS, maxBoundsViscosity: 1}).setView([34.69, 135.5], 13);
+  drawBaseMap();
   L.control.zoom({position: 'topright'}).addTo(map);
   layer = L.layerGroup().addTo(map);
   map.on('click', e => { if (S.picking) finishPick(e.latlng); });
   const ro = new ResizeObserver(() => map.invalidateSize());
   ro.observe($('#map'));
+}
+/* ---------- 그림 지도 (직접 그린 간략 지도) ---------- */
+const BOUNDS = [[34.40, 135.20], [34.76, 135.60]];
+const X = lng => (lng - 135.20) * 10000, Y = lat => (34.76 - lat) * 10000;
+function smooth(pts, closed) {
+  const P = pts.map(([lng, lat]) => [X(lng), Y(lat)]), n = P.length, g = i => P[closed ? (i + n) % n : Math.max(0, Math.min(n - 1, i))];
+  let d = `M${P[0][0].toFixed(0)},${P[0][1].toFixed(0)}`;
+  for (let i = 0; i < (closed ? n : n - 1); i++) {
+    const p0 = g(i - 1), p1 = g(i), p2 = g(i + 1), p3 = g(i + 2);
+    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6], c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+    d += `C${c1[0].toFixed(0)},${c1[1].toFixed(0)} ${c2[0].toFixed(0)},${c2[1].toFixed(0)} ${p2[0].toFixed(0)},${p2[1].toFixed(0)}`;
+  }
+  return d + (closed ? 'Z' : '');
+}
+const ell = (lng, lat, rx, ry, fill, op = 1) => `<ellipse cx="${X(lng).toFixed(0)}" cy="${Y(lat).toFixed(0)}" rx="${rx * 10000}" ry="${ry * 10000}" fill="${fill}" opacity="${op}"/>`;
+const river = (pts, w) => `<path d="${smooth(pts)}" fill="none" stroke="#A9D9EE" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+const LAND = [[135.20,34.76],[135.20,34.686],[135.26,34.70],[135.33,34.713],[135.38,34.703],[135.405,34.69],[135.415,34.683],[135.425,34.675],
+  [135.42,34.665],[135.43,34.657],[135.438,34.650],[135.425,34.645],[135.405,34.64],[135.40,34.628],[135.42,34.62],[135.445,34.612],[135.455,34.60],
+  [135.45,34.58],[135.44,34.56],[135.43,34.53],[135.41,34.50],[135.38,34.47],[135.34,34.44],[135.30,34.412],[135.285,34.40],[135.60,34.40],[135.60,34.76]];
+const LOOP = [[135.4959,34.7025],[135.512,34.705],[135.5228,34.705],[135.5341,34.6966],[135.5332,34.682],[135.5345,34.6694],[135.5304,34.6658],
+  [135.5228,34.648],[135.5137,34.6467],[135.5006,34.6497],[135.4901,34.6577],[135.4797,34.6655],[135.4626,34.6697],[135.4664,34.6827],[135.4785,34.6929],[135.4868,34.6969]];
+function drawBaseMap() {
+  const land = `M${LAND.map(([a, b]) => X(a).toFixed(0) + ',' + Y(b).toFixed(0)).join('L')}Z`;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 4000 3600');
+  svg.setAttribute('preserveAspectRatio', 'none');
+  svg.innerHTML = `
+    <path d="${land}" fill="#FFF4E2" stroke="#F1DFC0" stroke-width="6" stroke-linejoin="round"/>
+    <path d="${smooth([[135.381,34.648],[135.40,34.643],[135.412,34.652],[135.400,34.662],[135.383,34.658]], true)}" fill="#FFF4E2"/>
+    <path d="${smooth([[135.398,34.664],[135.418,34.666],[135.420,34.676],[135.402,34.675]], true)}" fill="#FFF4E2"/>
+    <path d="${smooth([[135.225,34.446],[135.262,34.449],[135.268,34.425],[135.229,34.420]], true)}" fill="#FFF4E2"/>
+    <path d="M${X(135.262)},${Y(34.436)}L${X(135.297)},${Y(34.413)}" stroke="#C9CFDC" stroke-width="3" vector-effect="non-scaling-stroke"/>
+    ${ell(135.497,34.704,.011,.007,'#FFD9C2',.85)}${ell(135.501,34.666,.010,.007,'#FFD3E0',.85)}${ell(135.5005,34.677,.006,.005,'#FFE6B3',.85)}
+    ${ell(135.509,34.650,.009,.0075,'#E8DDF7',.85)}${ell(135.433,34.661,.010,.009,'#DDF0E6',.9)}${ell(135.500,34.734,.007,.005,'#FFE6CC',.9)}
+    <rect x="${X(135.518)}" y="${Y(34.694)}" width="${(.016*10000)}" height="${(.0145*10000)}" rx="40" fill="#CDEBC9"/>
+    <rect x="${X(135.521)}" y="${Y(34.6915)}" width="${(.010*10000)}" height="${(.0085*10000)}" rx="22" fill="none" stroke="#A9D9EE" stroke-width="7"/>
+    ${ell(135.512,34.6505,.006,.0042,'#CDEBC9')}
+    ${river([[135.56,34.748],[135.53,34.733],[135.50,34.725],[135.482,34.718],[135.46,34.711],[135.435,34.701],[135.405,34.692]], 55)}
+    ${river([[135.536,34.721],[135.528,34.706],[135.521,34.697],[135.510,34.693],[135.495,34.6945],[135.478,34.690],[135.462,34.682],[135.445,34.668],[135.432,34.660]], 14)}
+    ${river([[135.508,34.6912],[135.495,34.6903],[135.478,34.6865],[135.466,34.680]], 7)}
+    ${river([[135.476,34.687],[135.474,34.668],[135.466,34.645],[135.450,34.626],[135.435,34.618]], 14)}
+    ${river([[135.508,34.6905],[135.5075,34.6695],[135.505,34.668],[135.490,34.6678],[135.476,34.667]], 4)}
+    ${river([[135.60,34.603],[135.55,34.600],[135.50,34.597],[135.465,34.591],[135.445,34.586]], 30)}
+    <path d="${smooth(LOOP, true)}" fill="none" stroke="#9AA3B5" stroke-width="2.5" stroke-dasharray="7 6" vector-effect="non-scaling-stroke"/>
+`;
+  L.svgOverlay(svg, BOUNDS, {interactive: false}).addTo(map);
+
+  map.createPane('deco').style.zIndex = 450;
+  const art = {
+    castle: '<rect x="11" y="36" width="26" height="8" rx="1" fill="#C9C2B4"/><path d="M7 36h34l-5-6H12z" fill="#3E8E6E"/><rect x="13" y="25" width="22" height="5" fill="#fff"/><path d="M9 25h30l-5-6H14z" fill="#3E8E6E"/><rect x="16" y="15" width="16" height="4" fill="#fff"/><path d="M12 15h24l-5-6H17z" fill="#3E8E6E"/><path d="M19 9l2-3h6l2 3z" fill="#F2C14E"/>',
+    sky: '<rect x="12" y="11" width="10" height="33" rx="1" fill="#8FB8DE"/><rect x="26" y="11" width="10" height="33" rx="1" fill="#6E9CC8"/><rect x="10" y="7" width="28" height="6" rx="2" fill="#DCEBF8" stroke="#6E9CC8" stroke-width="1.5"/><circle cx="24" cy="10" r="4.5" fill="none" stroke="#2F6E9C" stroke-width="2"/><path d="M14 18h6M14 24h6M14 30h6M28 18h6M28 24h6M28 30h6" stroke="#fff" stroke-width="1.5"/>',
+    tower: '<path d="M15 45l5-24h8l5 24z" fill="#B8C2D0"/><path d="M18 45l4-17h4l4 17z" fill="#FFF4E2"/><rect x="16" y="26" width="16" height="4" rx="1" fill="#D9442A"/><rect x="17" y="12" width="14" height="10" rx="3" fill="#E8B04B"/><path d="M24 12V4" stroke="#7A8396" stroke-width="2"/><circle cx="24" cy="17" r="2.5" fill="#fff"/>',
+    wheel: '<path d="M24 24l-8 20M24 24l8 20" stroke="#7A8396" stroke-width="2.5"/><circle cx="24" cy="22" r="16" fill="none" stroke="#2F7DD1" stroke-width="2.5"/><path d="M24 6v32M8 22h32M12.7 10.7l22.6 22.6M35.3 10.7 12.7 33.3" stroke="#9CC3EA" stroke-width="1.2"/><circle cx="24" cy="6" r="3" fill="#D9442A"/><circle cx="40" cy="22" r="3" fill="#F2C14E"/><circle cx="8" cy="22" r="3" fill="#2E8A5E"/><circle cx="35.3" cy="33.3" r="3" fill="#C2408A"/><circle cx="12.7" cy="10.7" r="3" fill="#7A4FC4"/>',
+    coaster: '<path d="M3 40C10 40 12 14 24 14S36 32 27 32 20 23 28 23 39 40 45 40" fill="none" stroke="#D9442A" stroke-width="3.5" stroke-linecap="round"/><path d="M10 40v6M17 26v20M31 34v12M40 40v6" stroke="#7A8396" stroke-width="2"/><path d="M2 46h44" stroke="#7A8396" stroke-width="2"/>',
+    tako: '<ellipse cx="24" cy="36" rx="19" ry="7" fill="#fff" stroke="#DDE1EA" stroke-width="1.5"/><circle cx="15" cy="30" r="7" fill="#C98B4A"/><circle cx="33" cy="30" r="7" fill="#C98B4A"/><circle cx="24" cy="25" r="7.5" fill="#D99A55"/><path d="M10 29c3-2 6 2 9 0M28 29c3-2 6 2 9 0M18 24c3-2 6 2 9 0" stroke="#5A2E12" stroke-width="2" fill="none" stroke-linecap="round"/><circle cx="22" cy="22" r="1" fill="#6BBF59"/><circle cx="35" cy="27" r="1" fill="#6BBF59"/>',
+    plane: '<circle cx="24" cy="24" r="21" fill="#fff"/><path d="M24 7c2 0 3 2 3 4v8l13 7v4l-13-3v7l4 3v3l-7-2-7 2v-3l4-3v-7l-13 3v-4l13-7v-8c0-2 1-4 3-4z" fill="#2F7DD1"/>'
+  };
+  const LM = [
+    ['castle', 34.6873, 135.5259, '오사카성'], ['sky', 34.7053, 135.4904, '스카이빌딩'], ['tower', 34.6525, 135.5063, '신세카이'],
+    ['wheel', 34.6555, 135.4305, '가이유칸'], ['coaster', 34.6660, 135.4325, 'USJ'], ['tako', 34.6687, 135.5013, '도톤보리'], ['plane', 34.4347, 135.2441, '간사이공항', 'keep']
+  ];
+  LM.forEach(([k, lat, lng, name, keep]) => L.marker([lat, lng], {pane: 'deco', interactive: false, keyboard: false,
+    icon: L.divIcon({className: 'lmw', iconSize: [0, 0], html: `<div class="lm${keep ? ' keep' : ''}"><svg viewBox="0 0 48 48" aria-hidden="true">${art[k]}</svg><span>${name}</span></div>`})}).addTo(map));
+  const AL = [
+    [34.7100, 135.5045, '우메다', ''], [34.7345, 135.5003, '신오사카', 's'], [34.6925, 135.4935, '나카노시마', 's'], [34.6765, 135.5005, '신사이바시', 's'],
+    [34.6625, 135.5012, '난바', ''], [34.6445, 135.5145, '텐노지', 's'], [34.7005, 135.4655, '후쿠시마', 's'], [34.6930, 135.5360, '교바시', 's'],
+    [34.5750, 135.4800, '사카이', 's'], [34.6200, 135.3500, '오 사 카 만', 'sea keep'], [34.7190, 135.4560, '요도가와', 'river'], [34.6125, 135.5000, '야마토가와', 'river'], [34.6600, 135.5395, 'JR 순환선', 'river']
+  ];
+  AL.forEach(([lat, lng, t, c]) => L.marker([lat, lng], {pane: 'deco', interactive: false, keyboard: false,
+    icon: L.divIcon({className: 'alw', iconSize: [0, 0], html: `<div class="al ${c}">${t}</div>`})}).addTo(map));
+  const zcls = () => { const z = map.getZoom(), el = map.getContainer(); el.classList.toggle('zfar', z < 12); el.classList.toggle('zmid', z < 13.5); };
+  map.on('zoomend', zcls); zcls();
 }
 function fixMap() { if (map) setTimeout(() => map.invalidateSize(), 60); }
 const byTime = (a, b) => { const x = a.time || '99', y = b.time || '99'; return x < y ? -1 : x > y ? 1 : (a.order || 0) - (b.order || 0); };
@@ -493,8 +576,8 @@ function fitDay(pts) {
   const b = pts.filter(p => distM(p, base) < 15000).map(p => [p.lat, p.lng]);
   if (has(h)) b.push([h.lat, h.lng]);
   const bottom = !S.wide ? ($('#sheet').offsetHeight || 200) + 20 : 30;
-  if (b.length > 1) map.fitBounds(b, {paddingTopLeft: [40, 60], paddingBottomRight: [40, bottom], maxZoom: 15});
-  else if (b.length) map.setView(b[0], 15);
+  if (b.length > 1) map.fitBounds(b, {paddingTopLeft: [50, 80], paddingBottomRight: [50, bottom], maxZoom: 14});
+  else if (b.length) map.setView(b[0], 14);
 }
 function focusSel() {
   if (!map) return;
