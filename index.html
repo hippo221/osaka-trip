@@ -377,6 +377,7 @@ function localStore() {
     update(id, patch) { db.places[id] = {...db.places[id], ...patch}; save(); },
     like(id, on) { const p = db.places[id]; p.likes = {...(p.likes || {})}; if (on) p.likes[S.me.uid] = S.me.name; else delete p.likes[S.me.uid]; save(); },
     remove(id) { delete db.places[id]; save(); },
+    setTitle(t) { db.trip = {...db.trip, title: t}; save(); },
     applyBatch({adds, updates, removes}) {
       adds.forEach(d => db.places[newId()] = d);
       updates.forEach(u => db.places[u.id] = {...db.places[u.id], ...u.data});
@@ -414,6 +415,7 @@ async function firebaseStore() {
     update(id, patch) { F.updateDoc(F.doc(col, id), {...patch, updatedAt: F.serverTimestamp()}).catch(fail); },
     like(id, on) { F.updateDoc(F.doc(col, id), {['likes.' + S.me.uid]: on ? S.me.name : F.deleteField()}).catch(fail); },
     remove(id) { F.deleteDoc(F.doc(col, id)).catch(fail); },
+    setTitle(t) { F.updateDoc(tripRef, {title: t}).catch(fail); },
     applyBatch({adds, updates, removes}) {
       const b = F.writeBatch(db), ts = F.serverTimestamp();
       adds.forEach(d => b.set(F.doc(col), {...d, updatedAt: ts}));
@@ -484,7 +486,8 @@ function gate(kind) {
     import: `<p>아직 여행 데이터가 없어요.<br>받은 <b>여행 데이터 파일</b>(osaka-trip.json)을<br>한 번만 불러오면 둘 다 바로 볼 수 있어요.</p>
       <button class="gbtn" data-act="import">여행 데이터 파일 불러오기</button>`
   }[kind];
-  g.innerHTML = `<div class="gcard">${pin}<h1>우리의 오사카</h1>${body}</div>`;
+  let title = '우리의 오사카'; try { title = localStorage.getItem('osaka-title') || title; } catch (e) {}
+  g.innerHTML = `<div class="gcard">${pin}<h1>${esc(title)}</h1>${body}</div>`;
 }
 
 /* ---------- 지도 ---------- */
@@ -634,7 +637,9 @@ function render(fit) {
 }
 function renderTop() {
   const t = S.trip, days = dayList();
-  $('#ttl').textContent = t.title || '우리의 오사카';
+  const title = t.title || '우리의 오사카';
+  $('#ttl').textContent = title; document.title = title;
+  try { localStorage.setItem('osaka-title', title); } catch (e) {}
   $('#dates').textContent = `${fmtMD(parseDate(t.start))} – ${fmtMD(parseDate(t.end))} · ${days.length - 1}박 ${days.length}일`;
   const ti = todayIndex();
   $('#dday').textContent = ti.during ? `여행 ${ti.during}일째` : ti.after ? '다녀왔어요' : ti.before === 0 ? 'D-DAY' : `D-${ti.before}`;
@@ -792,6 +797,7 @@ function openMenu() {
   const m = $('#menu');
   if (!m.hidden) { m.hidden = true; return; }
   m.innerHTML = `<div class="who">${store.mode === 'local' ? '체험 모드 (이 기기만)' : esc(S.me.name) + ' · ' + esc(S.me.email || '')}</div>
+    <button data-act="rename">앱 이름 바꾸기</button>
     <button data-act="xlOut">엑셀로 내려받기</button>
     <button data-act="xlIn">엑셀 올리기 (일정 반영)</button>
     <button data-act="export">백업 파일 내려받기</button>
@@ -866,7 +872,7 @@ async function exportExcel() {
   }
   const g = wb.addWorksheet('사용법');
   g.getColumn(1).width = 95;
-  ['우리의 오사카 · 엑셀로 일정 고치기', '',
+  [`${S.trip.title || '우리의 오사카'} · 엑셀로 일정 고치기`, '',
    '1. 한 줄이 장소 하나예요. 날짜와 종류 칸은 누르면 목록에서 고를 수 있어요.',
    '2. 새 장소는 맨 아래 빈 줄에 쓰세요. "번호(앱용)" 칸은 비워 둡니다.',
    '3. 장소를 빼려면 그 줄을 통째로 지우세요.',
@@ -1099,6 +1105,19 @@ function saveDraft() {
   render(true);
   toast(S.draftId ? '저장했어요' : '추가했어요');
 }
+function openRename() {
+  $('#modal').innerHTML = `<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="rnT">
+    <div class="dlghead"><h2 id="rnT">앱 이름 바꾸기</h2><button class="x" data-act="close" aria-label="닫기">${ico('close', 20)}</button></div>
+    <label class="fld">새 이름 <small>두 사람 화면에 함께 바뀌어요 · 20자까지</small><input id="rnIn" maxlength="20" value="${esc(S.trip.title || '우리의 오사카')}"></label>
+    <div class="dlgfoot"><button class="btns" data-act="close">취소</button><button class="btnp" data-act="renameSave">바꾸기</button></div></div>`;
+  $('#modal').hidden = false;
+  setTimeout(() => { const i = $('#rnIn'); if (i) { i.focus(); i.select(); } }, 50);
+}
+function saveRename() {
+  const t = ($('#rnIn').value || '').trim().slice(0, 20);
+  if (!t) { toast('이름을 적어 주세요'); return; }
+  store.setTitle(t); closeModal(); toast('이름을 바꿨어요');
+}
 function closeModal() { $('#modal').hidden = true; $('#modal').innerHTML = ''; S.draft = null; }
 
 /* ---------- 클릭 처리 ---------- */
@@ -1132,6 +1151,8 @@ document.addEventListener('click', async e => {
     case 'xlOut': m.hidden = true; exportExcel().catch(x => toast(x.message)); break;
     case 'xlIn': m.hidden = true; $('#xlFile').click(); break;
     case 'xlApply': applyExcel(); break;
+    case 'rename': m.hidden = true; openRename(); break;
+    case 'renameSave': saveRename(); break;
     case 'import': m.hidden = true; $('#fileIn').click(); break;
     case 'logout': m.hidden = true; await store.signOut(); location.reload(); break;
     case 'login': {
@@ -1149,6 +1170,7 @@ document.addEventListener('click', async e => {
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { if (S.picking) finishPick(null); else if (!$('#modal').hidden) closeModal(); else $('#menu').hidden = true; }
   if (e.key === 'Enter' && e.target.id === 'geoQ') { e.preventDefault(); geoSearch(); }
+  if (e.key === 'Enter' && e.target.id === 'rnIn') { e.preventDefault(); saveRename(); }
 });
 
 boot();
